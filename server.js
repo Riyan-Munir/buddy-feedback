@@ -1,7 +1,6 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
 const { GoogleGenAI } = require('@google/genai');
 const admin = require('firebase-admin');
 
@@ -45,7 +44,7 @@ async function verifyFirebaseToken(req, res, next) {
   const idToken = authHeader.split(' ')[1];
   try {
     const decodedToken = await admin.auth().verifyIdToken(idToken);
-    req.user = decodedToken; // contains uid only if you want
+    req.user = decodedToken; // contains uid
     next();
   } catch (err) {
     console.error('Firebase token error:', err.message);
@@ -55,15 +54,15 @@ async function verifyFirebaseToken(req, res, next) {
 
 // Route to handle quiz feedback
 app.post('/send-feedback', verifyFirebaseToken, async (req, res) => {
-  const { quizStats, cheatingDetected } = req.body;
-  if (!quizStats) return res.status(400).json({ error: 'Quiz stats required' });
+  const { message } = req.body; // now just use msg
+  if (!message) return res.status(400).json({ error: 'Message required' });
 
-  // Only include UID in the AI prompt
-  const prompt = cheatingDetected
-    ? `User with UID ${req.user.uid} attempted cheating. Generate a polite warning message without using any email or username.`
-    : `User with UID ${req.user.uid} completed a quiz with stats: ${JSON.stringify(
-        quizStats
-      )}. Generate an encouraging personalized feedback message without mentioning email or username. Don't add Sincerely,The [Your Platform Name] Team and related type of text which needs to be filled, keep the feedback with in 100 words`;
+  // Single prompt using only the incoming message
+  const prompt = `User with UID ${req.user.uid}: ${message}
+Generate a personalized feedback message. 
+Do not mention any email or username. 
+Keep the feedback within 100 words. 
+Do not add phrases like "Sincerely, The [Your Platform Name] Team".`;
 
   try {
     const apiKey = getApiKey();
@@ -75,18 +74,18 @@ app.post('/send-feedback', verifyFirebaseToken, async (req, res) => {
     });
 
     // Parse Gemini response
-    let message = 'Feedback generated successfully';
+    let feedback = 'Feedback generated successfully';
     if (result?.candidates?.length) {
       const candidate = result.candidates[0];
       const content = candidate.content;
       if (content?.parts && Array.isArray(content.parts)) {
-        message = content.parts.map(p => p.text || '').join('\n').trim();
+        feedback = content.parts.map(p => p.text || '').join('\n').trim();
       } else if (content?.text) {
-        message = content.text.trim();
+        feedback = content.text.trim();
       }
     }
 
-    res.json({ message });
+    res.json({ message: feedback });
   } catch (err) {
     console.error('Feedback generation error:', err);
     res.status(500).json({ error: 'Failed to generate feedback' });
